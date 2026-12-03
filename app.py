@@ -115,7 +115,8 @@ def render_worker(job, mode, items, s, ratios, music):
             dur, has_audio = info
             tsize = core.probe_size(pv["thumb"])
             tag = core.RATIOS[pv["ratio"]][2]
-            out = outdir / (f"{pv['name']}_{tag}_draft.mp4" if check else f"{pv['name']}_{tag}.mp4")
+            suffix = f"_{tag}" if len(ratios) > 1 else ""
+            out = outdir / (f"{pv['name']}{suffix}_draft.mp4" if check else f"{pv['name']}{suffix}.mp4")
             cmd, total = core.build_cmd(pv["clip"], pv["thumb"], pv["tpl"], pv["cta"], music, s,
                                         pv["ratio"], dur, has_audio, tsize, out, draft=check,
                                         vlayers=pv.get("vlayers"), tlayers=pv.get("tlayers"))
@@ -389,6 +390,46 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:  # noqa
                 return self._json({"error": str(e)}, 500)
             return self._json({"ok": True})
+        if u.path == "/api/rename-hashtags":
+            data = self._body_json()
+            job = JOBS.get(data.get("job"))
+            hashtags = re.sub(r'[\\/:*?"<>|]+', "", str(data.get("hashtags") or "")).strip()
+            if not hashtags:
+                return self._json({"error": "Hashtag masih kosong."}, 400)
+            target = (job and job.get("outdir")) or OUTPUT
+            if not target.exists():
+                return self._json({"error": "Folder output tidak ditemukan."}, 404)
+            mp4s = sorted(target.glob("*.mp4"))
+            if not mp4s and target == OUTPUT:
+                subs = sorted([d for d in OUTPUT.iterdir() if d.is_dir()], key=lambda d: d.stat().st_mtime, reverse=True)
+                if subs:
+                    target = subs[0]
+                    mp4s = sorted(target.glob("*.mp4"))
+            if not mp4s:
+                return self._json({"error": "Tidak ada file .mp4 di folder output."}, 404)
+            renamed = 0
+            rename_map = {}
+            for f in mp4s:
+                stem = f.stem
+                if stem.endswith(hashtags) or stem.endswith(f" {hashtags}"):
+                    continue
+                new_name = f"{stem} {hashtags}{f.suffix}"
+                new_path = f.with_name(new_name)
+                if new_path.exists():
+                    continue
+                f.rename(new_path)
+                rename_map[f.name] = new_name
+                renamed += 1
+            if job and rename_map:
+                rel = target.relative_to(OUTPUT).as_posix() if target != OUTPUT else ""
+                for t in job.get("progress", {}).get("tasks", []):
+                    files = t.get("files")
+                    if files and files.get("name") in rename_map:
+                        nn = rename_map[files["name"]]
+                        files["name"] = nn
+                        prefix = f"/files/{rel}/" if rel else "/files/"
+                        files["video"] = f"{prefix}{quote(nn)}"
+            return self._json({"ok": True, "renamed": renamed, "map": rename_map})
         return self._json({"error": "not found"}, 404)
 
     def do_DELETE(self):

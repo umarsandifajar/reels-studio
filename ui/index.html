@@ -407,6 +407,23 @@ i.tg{display:inline-block}
     </div>
   </section>
 
+  <!-- hashtag preset -->
+  <section id="hashtag-sec" style="margin-top:42px;padding:18px 20px;border:1px solid var(--line);border-radius:12px;background:var(--card)">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px">
+      <div style="font-weight:600;font-size:15px">Preset Hashtag (Otomatis ke Nama File Output)</div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <select id="ht-select" style="background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px;min-width:150px"></select>
+        <button class="btn sec sm" id="ht-del" type="button">Hapus preset</button>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <input id="ht-input" type="text" placeholder="#shorts #dakwah #hijrah" style="flex:1;min-width:220px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:13px">
+      <button class="btn sec sm" id="ht-save" type="button">Simpan preset</button>
+      <button class="btn pri sm" id="ht-apply" type="button">Add Hashtag ke Semua File</button>
+    </div>
+    <div class="hint" style="margin-top:8px">Preset tersimpan di browser. Klik <b>Add Hashtag ke Semua File</b> untuk langsung menambahkan hashtag di akhir nama semua file <code>.mp4</code> di folder output.</div>
+  </section>
+
   <!-- results -->
   <section id="results" class="hidden">
     <div class="res-head" id="res-head">Prosesnya</div>
@@ -1140,7 +1157,50 @@ $('#b-cancel').onclick=()=>api('POST','/api/cancel',{job:S.jobId});
   buildGroup('c-fit','fit',OPTS.fit); buildGroup('c-crf','crf',OPTS.crf);
   buildGroup('c-anim_in','anim_in',ANIM_IN); buildGroup('c-anim_out','anim_out',ANIM_OUT);
   buildCardControls(); renderAssets(); renderRows(); syncUI(); syncCardUI(); buildPreview(); paint(); loadMusicEditor();
+  initHashtags();
 })();
+
+function initHashtags(){
+  const LS_HT='reels_hashtag_presets';
+  let data=lsGet(LS_HT)||{presets:[{name:'Default',tags:'#shorts #reels'}],active:'Default'};
+  if(!Array.isArray(data.presets)||!data.presets.length) data={presets:[{name:'Default',tags:'#shorts #reels'}],active:'Default'};
+  const sel=$('#ht-select'), inp=$('#ht-input');
+  const saveLS=()=>lsSet(LS_HT,data);
+  const render=()=>{
+    sel.innerHTML=data.presets.map(p=>`<option value="${esc(p.name)}">${esc(p.name)}</option>`).join('');
+    if(data.presets.some(p=>p.name===data.active)) sel.value=data.active;
+    else data.active=data.presets[0].name;
+    const cur=data.presets.find(p=>p.name===sel.value);
+    inp.value=cur?cur.tags:'';
+  };
+  sel.onchange=()=>{data.active=sel.value;saveLS();render()};
+  $('#ht-save').onclick=()=>{
+    const tags=inp.value.trim();
+    if(!tags) return toast('Isi hashtag dulu.');
+    const name=prompt('Nama preset hashtag:',sel.value||'Preset Baru');
+    if(!name||!name.trim()) return;
+    const n=name.trim();
+    const ex=data.presets.find(p=>p.name===n);
+    if(ex) ex.tags=tags; else data.presets.push({name:n,tags});
+    data.active=n; saveLS(); render(); toast(`Preset "${n}" disimpan.`);
+  };
+  $('#ht-del').onclick=()=>{
+    if(data.presets.length<=1) return toast('Minimal harus ada 1 preset.');
+    data.presets=data.presets.filter(p=>p.name!==sel.value);
+    data.active=data.presets[0].name; saveLS(); render(); toast('Preset dihapus.');
+  };
+  $('#ht-apply').onclick=async()=>{
+    const tags=inp.value.trim();
+    if(!tags) return toast('Isi hashtag dulu.');
+    const cur=data.presets.find(p=>p.name===sel.value);
+    if(cur){cur.tags=tags;saveLS();}
+    try{
+      const r=await api('POST','/api/rename-hashtags',{job:S.jobId,hashtags:tags});
+      toast(r.renamed?`${r.renamed} file berhasil ditambah hashtag!`:'Semua file sudah memiliki hashtag tersebut.');
+    }catch(e){toast(e.message)}
+  };
+  render();
+}
 </script>
 </body>
 </html>
